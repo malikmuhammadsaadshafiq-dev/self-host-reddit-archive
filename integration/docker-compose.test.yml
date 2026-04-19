@@ -1,0 +1,82 @@
+version: '3.8'
+
+services:
+  backend:
+    build: 
+      context: ./backend
+      dockerfile: Dockerfile.test
+    environment:
+      - DATABASE_URL=postgresql://testuser:testpass@postgres:5432/redditarchive_test
+      - REDIS_URL=redis://redis:6379/0
+      - LOG_LEVEL=INFO
+    ports:
+      - "8888:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - test-network
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.test
+    environment:
+      - NEXT_PUBLIC_API_URL=http://backend:8000
+      - NODE_ENV=test
+    ports:
+      - "3001:3000"
+    depends_on:
+      - backend
+    networks:
+      - test-network
+
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      - POSTGRES_USER=testuser
+      - POSTGRES_PASSWORD=testpass
+      - POSTGRES_DB=redditarchive_test
+    volumes:
+      - postgres_test_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U testuser -d redditarchive_test"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - test-network
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - test-network
+
+  load-test:
+    build:
+      context: ./load-test
+      dockerfile: Dockerfile
+    environment:
+      - API_BASE_URL=http://backend:8000
+      - DURATION_SECONDS=30
+      - TARGET_RPS=100
+    depends_on:
+      - backend
+    networks:
+      - test-network
+    profiles:
+      - load-test
+
+networks:
+  test-network:
+    driver: bridge
+
+volumes:
+  postgres_test_data:
